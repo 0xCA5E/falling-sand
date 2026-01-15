@@ -267,8 +267,18 @@
         return { x, y };
       }
 
+      function sendMessage(msg) {
+        const messageStr = JSON.stringify(msg);
+        if (window.ReactNativeWebView) {
+          window.ReactNativeWebView.postMessage(messageStr);
+        } else if (window.parent !== window) {
+          window.parent.postMessage(messageStr, '*');
+        }
+      }
+
       function handlePointerStart(screenX, screenY) {
         isDrawing = true;
+        sendMessage({ type: 'drawing', drawing: true });
         const { x, y } = screenToGrid(screenX, screenY);
         lastTouchX = x;
         lastTouchY = y;
@@ -287,6 +297,7 @@
 
       function handlePointerEnd() {
         isDrawing = false;
+        sendMessage({ type: 'drawing', drawing: false });
         lastTouchX = -1;
         lastTouchY = -1;
       }
@@ -357,12 +368,7 @@
       document.addEventListener('message', handleMessage);
 
       function sendFps() {
-        const message = JSON.stringify({ type: 'debug', fps: currentFps });
-        if (window.ReactNativeWebView) {
-          window.ReactNativeWebView.postMessage(message);
-        } else {
-          window.parent.postMessage(message, '*');
-        }
+        sendMessage({ type: 'debug', fps: currentFps });
       }
 
       function gameLoop(currentTime) {

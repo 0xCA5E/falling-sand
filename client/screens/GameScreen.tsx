@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 
 import TopBar from "@/components/TopBar";
-import Toolbar from "@/components/Toolbar";
+import Toolbar, { ToolbarRef } from "@/components/Toolbar";
 import { GameColors } from "@/constants/theme";
 import { getApiUrl } from "@/lib/query-client";
 
@@ -14,6 +14,7 @@ type BrushSize = 1 | 2 | 4 | 8;
 interface WebMessage {
   type: string;
   fps?: number;
+  drawing?: boolean;
 }
 
 let WebView: any = null;
@@ -25,6 +26,8 @@ export default function GameScreen() {
   const insets = useSafeAreaInsets();
   const webViewRef = useRef<any>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const toolbarRef = useRef<ToolbarRef>(null);
+  const expandTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
@@ -87,16 +90,34 @@ export default function GameScreen() {
     }
   }, []);
 
+  const handleDrawingChange = useCallback((isDrawing: boolean) => {
+    if (expandTimeoutRef.current) {
+      clearTimeout(expandTimeoutRef.current);
+      expandTimeoutRef.current = null;
+    }
+    
+    if (isDrawing) {
+      toolbarRef.current?.collapse();
+    } else {
+      expandTimeoutRef.current = setTimeout(() => {
+        toolbarRef.current?.expand();
+      }, 800);
+    }
+  }, []);
+
   const handleWebMessage = useCallback((event: any) => {
     try {
       const data: WebMessage = JSON.parse(event.nativeEvent.data);
       if (data.type === "debug" && typeof data.fps === "number") {
         setFps(Math.round(data.fps));
       }
+      if (data.type === "drawing" && typeof data.drawing === "boolean") {
+        handleDrawingChange(data.drawing);
+      }
     } catch (e) {
       console.warn("Failed to parse WebView message:", e);
     }
-  }, []);
+  }, [handleDrawingChange]);
 
   useEffect(() => {
     if (Platform.OS === "web") {
@@ -108,14 +129,22 @@ export default function GameScreen() {
           if (data.type === "debug" && typeof data.fps === "number") {
             setFps(Math.round(data.fps));
           }
+          if (data.type === "drawing" && typeof data.drawing === "boolean") {
+            handleDrawingChange(data.drawing);
+          }
         } catch (e) {
           // Ignore parsing errors from other sources
         }
       };
       window.addEventListener("message", handleMessage);
-      return () => window.removeEventListener("message", handleMessage);
+      return () => {
+        window.removeEventListener("message", handleMessage);
+        if (expandTimeoutRef.current) {
+          clearTimeout(expandTimeoutRef.current);
+        }
+      };
     }
-  }, []);
+  }, [handleDrawingChange]);
 
   const handleLoadEnd = useCallback(() => {
     setIsLoading(false);
@@ -227,6 +256,7 @@ export default function GameScreen() {
       />
 
       <Toolbar
+        ref={toolbarRef}
         insetBottom={insets.bottom}
         selectedMaterial={selectedMaterial}
         brushSize={brushSize}
