@@ -106,6 +106,9 @@ Preferred communication style: Simple, everyday language.
 - **GameScreen**: Full-screen simulation with WebView (native) or iframe (web) embedding
 - **TopBar**: Floating overlay with FPS counter toggle and pause/play button
 - **Toolbar**: Pill-shaped floating toolbar with material selection (Wall, Sand, Water), 4 brush sizes, and clear button
+  - **Collapsible**: Auto-hides when drawing on canvas, expands when drawing stops
+  - **Pinnable**: Lock button keeps toolbar visible while drawing
+  - **Extensible**: Modular ToolSection components for easy feature additions
 - **Physics Simulation**: Canvas-based falling sand with sand piling and water flowing behaviors
 - **Platform Support**: Works on both web (iframe) and native (WebView) platforms
 - **Haptic Feedback**: Touch feedback on all button interactions (native only)
