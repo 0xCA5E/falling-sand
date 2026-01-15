@@ -1,5 +1,5 @@
 import React from "react";
-import { View, StyleSheet, Pressable } from "react-native";
+import { View, StyleSheet, Pressable, Platform } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import Animated, {
   useAnimatedStyle,
@@ -39,11 +39,15 @@ interface MaterialButtonProps {
 }
 
 function MaterialButton({ material, isSelected, onPress }: MaterialButtonProps) {
-  const scale = useSharedValue(1);
+  const scale = useSharedValue(isSelected ? 1.1 : 1);
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
   }));
+
+  React.useEffect(() => {
+    scale.value = withSpring(isSelected ? 1.1 : 1, { damping: 15, stiffness: 300 });
+  }, [isSelected, scale]);
 
   const handlePressIn = () => {
     scale.value = withSpring(0.9, { damping: 15, stiffness: 300 });
@@ -63,7 +67,6 @@ function MaterialButton({ material, isSelected, onPress }: MaterialButtonProps) 
         {
           backgroundColor: MATERIAL_COLORS[material],
           borderColor: isSelected ? GameColors.selectedBorder : "transparent",
-          transform: [{ scale: isSelected ? 1.1 : 1 }],
         },
         animatedStyle,
       ]}
@@ -212,11 +215,20 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius["3xl"],
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.md,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 8,
-    elevation: 4,
+    ...Platform.select({
+      ios: {
+        shadowColor: "#000",
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.15,
+        shadowRadius: 8,
+      },
+      android: {
+        elevation: 4,
+      },
+      web: {
+        boxShadow: "0 4px 8px rgba(0, 0, 0, 0.15)",
+      },
+    }),
   },
   section: {
     flexDirection: "row",

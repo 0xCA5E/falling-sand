@@ -1,6 +1,5 @@
 import React, { useRef, useState, useCallback, useEffect } from "react";
 import { View, StyleSheet, Platform, ActivityIndicator, Text, Pressable } from "react-native";
-import { WebView, WebViewMessageEvent } from "react-native-webview";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 
@@ -17,9 +16,15 @@ interface WebMessage {
   fps?: number;
 }
 
+let WebView: any = null;
+if (Platform.OS !== "web") {
+  WebView = require("react-native-webview").WebView;
+}
+
 export default function GameScreen() {
   const insets = useSafeAreaInsets();
-  const webViewRef = useRef<WebView>(null);
+  const webViewRef = useRef<any>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
   
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
@@ -29,42 +34,60 @@ export default function GameScreen() {
   const [fps, setFps] = useState(0);
   const [showFps, setShowFps] = useState(false);
 
+  const simUrl = `${getApiUrl()}sim`;
+
   const sendMessage = useCallback((message: object) => {
-    if (webViewRef.current) {
-      webViewRef.current.postMessage(JSON.stringify(message));
+    if (Platform.OS === "web") {
+      if (iframeRef.current?.contentWindow) {
+        iframeRef.current.contentWindow.postMessage(JSON.stringify(message), "*");
+      }
+    } else {
+      if (webViewRef.current) {
+        webViewRef.current.postMessage(JSON.stringify(message));
+      }
     }
   }, []);
 
   const handleMaterialChange = useCallback((material: Material) => {
     setSelectedMaterial(material);
     sendMessage({ type: "setMaterial", id: material === "wall" ? 1 : material === "sand" ? 2 : 3 });
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (Platform.OS !== "web") {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
   }, [sendMessage]);
 
   const handleBrushSizeChange = useCallback((size: BrushSize) => {
     setBrushSize(size);
     sendMessage({ type: "setBrush", size });
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (Platform.OS !== "web") {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
   }, [sendMessage]);
 
   const handlePauseToggle = useCallback(() => {
     const newPaused = !isPaused;
     setIsPaused(newPaused);
     sendMessage({ type: "pause", value: newPaused });
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (Platform.OS !== "web") {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    }
   }, [isPaused, sendMessage]);
 
   const handleClear = useCallback(() => {
     sendMessage({ type: "clear" });
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+    if (Platform.OS !== "web") {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+    }
   }, [sendMessage]);
 
   const handleFpsToggle = useCallback(() => {
     setShowFps(prev => !prev);
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (Platform.OS !== "web") {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
   }, []);
 
-  const handleMessage = useCallback((event: WebViewMessageEvent) => {
+  const handleWebMessage = useCallback((event: any) => {
     try {
       const data: WebMessage = JSON.parse(event.nativeEvent.data);
       if (data.type === "debug" && typeof data.fps === "number") {
@@ -75,11 +98,32 @@ export default function GameScreen() {
     }
   }, []);
 
+  useEffect(() => {
+    if (Platform.OS === "web") {
+      const handleMessage = (event: MessageEvent) => {
+        try {
+          const data: WebMessage = typeof event.data === "string" 
+            ? JSON.parse(event.data) 
+            : event.data;
+          if (data.type === "debug" && typeof data.fps === "number") {
+            setFps(Math.round(data.fps));
+          }
+        } catch (e) {
+          // Ignore parsing errors from other sources
+        }
+      };
+      window.addEventListener("message", handleMessage);
+      return () => window.removeEventListener("message", handleMessage);
+    }
+  }, []);
+
   const handleLoadEnd = useCallback(() => {
     setIsLoading(false);
     setHasError(false);
-    sendMessage({ type: "setMaterial", id: 2 });
-    sendMessage({ type: "setBrush", size: brushSize });
+    setTimeout(() => {
+      sendMessage({ type: "setMaterial", id: 2 });
+      sendMessage({ type: "setBrush", size: brushSize });
+    }, 100);
   }, [sendMessage, brushSize]);
 
   const handleError = useCallback(() => {
@@ -90,15 +134,25 @@ export default function GameScreen() {
   const handleRetry = useCallback(() => {
     setIsLoading(true);
     setHasError(false);
-    webViewRef.current?.reload();
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-  }, []);
+    if (Platform.OS === "web") {
+      if (iframeRef.current) {
+        iframeRef.current.src = simUrl;
+      }
+    } else {
+      webViewRef.current?.reload();
+    }
+    if (Platform.OS !== "web") {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    }
+  }, [simUrl]);
 
-  const simUrl = `${getApiUrl()}sim`;
+  const handleIframeLoad = useCallback(() => {
+    handleLoadEnd();
+  }, [handleLoadEnd]);
 
-  return (
-    <View style={[styles.container, { backgroundColor: GameColors.canvas }]}>
-      {hasError ? (
+  const renderSimulation = () => {
+    if (hasError) {
+      return (
         <View style={styles.errorContainer}>
           <Text style={styles.errorText}>Failed to load simulation</Text>
           <Pressable 
@@ -109,27 +163,53 @@ export default function GameScreen() {
             <Text style={styles.retryText}>Tap to retry</Text>
           </Pressable>
         </View>
-      ) : (
-        <WebView
-          ref={webViewRef}
-          source={{ uri: simUrl }}
-          style={styles.webview}
-          onLoadEnd={handleLoadEnd}
+      );
+    }
+
+    if (Platform.OS === "web") {
+      return (
+        <iframe
+          ref={iframeRef as any}
+          src={simUrl}
+          style={{
+            flex: 1,
+            width: "100%",
+            height: "100%",
+            border: "none",
+            backgroundColor: GameColors.canvas,
+          }}
+          onLoad={handleIframeLoad}
           onError={handleError}
-          onMessage={handleMessage}
-          scrollEnabled={false}
-          bounces={false}
-          overScrollMode="never"
-          showsHorizontalScrollIndicator={false}
-          showsVerticalScrollIndicator={false}
-          javaScriptEnabled={true}
-          domStorageEnabled={true}
-          allowsInlineMediaPlayback={true}
-          mediaPlaybackRequiresUserAction={false}
-          originWhitelist={["*"]}
-          testID="webview-simulation"
         />
-      )}
+      );
+    }
+
+    return (
+      <WebView
+        ref={webViewRef}
+        source={{ uri: simUrl }}
+        style={styles.webview}
+        onLoadEnd={handleLoadEnd}
+        onError={handleError}
+        onMessage={handleWebMessage}
+        scrollEnabled={false}
+        bounces={false}
+        overScrollMode="never"
+        showsHorizontalScrollIndicator={false}
+        showsVerticalScrollIndicator={false}
+        javaScriptEnabled={true}
+        domStorageEnabled={true}
+        allowsInlineMediaPlayback={true}
+        mediaPlaybackRequiresUserAction={false}
+        originWhitelist={["*"]}
+        testID="webview-simulation"
+      />
+    );
+  };
+
+  return (
+    <View style={[styles.container, { backgroundColor: GameColors.canvas }]}>
+      {renderSimulation()}
 
       {isLoading && !hasError ? (
         <View style={styles.loadingOverlay}>
