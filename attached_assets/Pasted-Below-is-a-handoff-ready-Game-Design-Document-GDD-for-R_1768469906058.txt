@@ -1,0 +1,349 @@
+Below is a handoff-ready Game Design Document (GDD) for Replit to implement the best native mobile route:
+
+✅ Expo (React Native) app shell
+✅ WebView embeds a Vite + TypeScript Falling Sand game
+✅ Touch-first mobile UX
+✅ Runs instantly in Expo Go, and can later ship to App Store / Play Store
+
+⸻
+
+Falling Sand Mobile — Game Design Document (GDD)
+
+Working Title: Powder Pocket
+Genre: Sandbox / Falling Sand / Physics Toy
+Target Platforms: iOS + Android (Native app via Expo)
+Primary Tech: React Native (Expo) + WebView + Vite/TS Canvas game
+
+⸻
+
+1) Vision
+
+A fast, satisfying mobile falling-sand sandbox where players draw elements (sand, water, fire, etc.) and watch them interact in real time. The core loop is create → watch → remix. It should feel responsive, smooth, and “sticky” (hard to stop playing).
+
+⸻
+
+2) Goals & Constraints
+
+Goals
+	•	Native app install experience (Expo)
+	•	High performance on mobile devices
+	•	Replit-friendly development workflow
+	•	Easy to extend with more elements over time
+
+Constraints
+	•	Replit should do most of the build + run experience
+	•	Must work well in Expo Go
+	•	Avoid heavy native graphics modules at first (use WebView Canvas)
+
+⸻
+
+3) Core Gameplay
+
+Player Actions
+	•	Draw material on the simulation grid (finger drag)
+	•	Select material from toolbar
+	•	Change brush size
+	•	Pause/Play
+	•	Clear
+	•	Undo (optional stretch)
+
+Core “Fun”
+	•	Satisfying particle movement
+	•	Emergent interactions (sand piling, water flowing, fire spreading)
+	•	Instant feedback + low friction
+
+⸻
+
+4) Materials (Elements)
+
+MVP Materials (Phase 1)
+
+ID	Name	Behavior
+0	Empty	nothing
+1	Wall	solid static block
+2	Sand	falls down, piles diagonally
+3	Water	flows down and sideways
+
+Phase 2 Materials (nice upgrades)
+
+Name	Behavior
+Oil	like water but slower + flammable
+Fire	consumes flammable neighbors + dies out
+Smoke	rises, dissipates
+Steam	rises faster, fades
+Lava	slow liquid + burns adjacent
+Stone	heavy static from cooling lava
+
+Design Rule: Each element must be cheap to simulate (local neighbor checks only).
+
+⸻
+
+5) Simulation Rules (MVP)
+
+Grid
+	•	Grid size: 144×256 (portrait baseline)
+	•	1D array: grid[i] = materialId
+	•	i = x + y * width
+
+Update Order
+	•	Update cells bottom → top
+	•	Alternate left/right scan direction each tick to avoid bias
+
+Sand
+	1.	Try down
+	2.	Else down-left or down-right (randomized)
+	3.	Else stay
+
+Water
+	1.	Try down
+	2.	Else flow sideways: left/right (randomized)
+	3.	Else stay
+
+Wall
+
+Never moves
+
+Timestep
+	•	Simulation ticks: 30 ticks/sec (fixed)
+	•	Render: requestAnimationFrame() (as fast as device can)
+
+⸻
+
+6) Input (Mobile Touch)
+
+Drawing
+	•	Single finger drag draws selected material
+	•	Placement uses brush radius
+
+Brush
+	•	Sizes: 1, 2, 4, 8 (pixels)
+	•	“Stamp” a filled circle at touch position (plus interpolation between points so fast swipes don’t skip)
+
+Optional gestures
+	•	Two-finger press = “erase” mode
+	•	Long-press = eyedropper (pick material under finger)
+
+⸻
+
+7) User Interface (Native Shell + Overlay)
+
+Layout (Portrait First)
+
+Top bar (small):
+	•	FPS indicator (debug toggle)
+	•	Pause/Play button
+
+Bottom toolbar:
+	•	Material buttons: Wall, Sand, Water (MVP)
+	•	Brush size selector
+	•	Clear button
+
+UX requirements
+	•	Buttons large enough for thumbs (min ~44px)
+	•	Sim area should be full-screen behind UI
+	•	Haptics optional (Expo Haptics) for button taps
+
+⸻
+
+8) App Structure (Expo + WebView)
+
+Why this architecture
+
+The simulation + rendering live in the WebView (fast Canvas, portable code).
+The Expo shell handles native:
+	•	full-screen
+	•	safe area
+	•	future monetization / settings / saves
+	•	packaging for stores
+
+⸻
+
+9) Technical Architecture (Implementation Plan)
+
+Repo Structure
+
+/mobile-app (Expo React Native)
+  App.tsx
+  /src
+    /screens/GameScreen.tsx
+    /components/Toolbar.tsx
+    /components/TopBar.tsx
+
+/web-sim (Vite + TS)
+  index.html
+  /src
+    main.ts
+    sim.ts
+    render.ts
+    input.ts
+    materials.ts
+
+How the Expo app loads the sim
+
+MVP Option A (recommended for Replit):
+	•	Build web-sim and serve it from a URL (Replit deployment)
+	•	WebView loads: https://<replit-web-sim-url>
+
+Option B (offline later):
+	•	Bundle built assets into the Expo app (requires extra packaging work)
+
+⸻
+
+10) Data + Performance Requirements
+
+Performance targets
+	•	Stable 30 simulation ticks/sec
+	•	Target 45–60 FPS render on modern phones
+	•	Must not crash on low memory
+
+Rendering approach
+	•	Render via ImageData pixel buffer
+	•	Each cell maps to a pixel (or 2×2 block for better visibility)
+	•	One putImageData() per frame
+
+Optimization rules
+	•	Avoid per-cell object allocations
+	•	Use TypedArrays (Uint8Array) for grid
+	•	Avoid drawing rectangles per cell
+
+⸻
+
+11) Native ↔ WebView Communication
+
+The native app should be able to:
+	•	change current material
+	•	change brush size
+	•	pause/play
+	•	clear
+
+Messaging protocol (simple JSON)
+
+Native → Web
+
+{ "type": "setMaterial", "id": 2 }
+{ "type": "setBrush", "size": 4 }
+{ "type": "pause", "value": true }
+{ "type": "clear" }
+
+Web → Native (optional)
+
+{ "type": "debug", "fps": 57 }
+
+
+⸻
+
+12) Progression & “Game” Features (Optional)
+
+MVP is a sandbox toy, but easy adds:
+	•	“Challenges”: fill a cup, make a bridge, burn oil, etc.
+	•	Save/load scenes (serialize grid to base64)
+	•	Unlock materials via achievements
+	•	Daily “prompt” scene ideas
+
+These are Phase 3.
+
+⸻
+
+13) Monetization (Optional Later)
+	•	Cosmetic palettes
+	•	“Pro” unlock pack (more elements + larger world)
+	•	Ads (only if needed, keep it clean)
+
+Do not implement in MVP.
+
+⸻
+
+14) Milestones (What Replit should build)
+
+Milestone 1 — Running App Shell (Expo)
+
+✅ Expo app launches to GameScreen
+✅ WebView loads sim URL
+✅ Full-screen portrait
+
+Acceptance
+	•	Works on Expo Go iOS + Android
+	•	No white screen / no broken load loop
+
+⸻
+
+Milestone 2 — Falling Sand MVP
+
+✅ Sand falls and piles
+✅ Wall blocks
+✅ Water flows
+
+Acceptance
+	•	Drawing sand creates piles
+	•	Water finds lowest point
+	•	No major flicker or input lag
+
+⸻
+
+Milestone 3 — UX Polish
+
+✅ Toolbar works
+✅ Brush size works
+✅ Pause/Play works
+✅ Clear works
+
+Acceptance
+	•	Buttons feel responsive
+	•	Touch drawing never “skips” badly
+
+⸻
+
+Milestone 4 — Performance Pass
+
+✅ Stable tick rate
+✅ Smooth draw on real phone
+✅ Grid scaling toggle (small/med/large)
+
+Acceptance
+	•	Doesn’t stutter heavily on mid-range phones
+	•	30 ticks/sec maintained under normal drawing
+
+⸻
+
+15) Edge Cases & Rules
+	•	Drawing off-screen should do nothing
+	•	Keep sim running if toolbar tapped? No: toolbar captures input
+	•	If WebView fails to load, show “Tap to retry”
+	•	If device rotates: lock portrait for MVP
+
+⸻
+
+16) MVP Definition (Ship Criteria)
+
+The MVP is complete when:
+	•	Native app opens instantly in Expo Go
+	•	WebView simulation loads reliably
+	•	Materials: Wall, Sand, Water
+	•	UI: Material select, brush size, pause/play, clear
+	•	Smooth enough to feel fun
+
+⸻
+
+17) Deliverables for Replit
+
+Required Outputs
+	1.	mobile-app Expo project with WebView + UI
+	2.	web-sim Vite project running the sim
+	3.	Replit deploy link for web-sim
+	4.	In-code constants for:
+	•	grid size
+	•	tick rate
+	•	brush sizes
+	5.	Message bridge implemented both sides
+
+⸻
+
+18) Implementation Notes (Non-negotiable)
+	•	Simulation must be TypedArray grid
+	•	Render must be ImageData buffer
+	•	Update is bottom-to-top
+	•	Touch input should interpolate between points
+
+⸻
+
+If you want, I can also provide a literal implementation starter skeleton (file-by-file code layout) so Replit can copy/paste and be 80% done immediately.
