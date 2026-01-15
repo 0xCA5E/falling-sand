@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Falling Sand Simulation</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000000;
+      touch-action: none;
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <script>
+    (function() {
+      'use strict';
+
+      const EMPTY = 0;
+      const WALL = 1;
+      const SAND = 2;
+      const WATER = 3;
+
+      const COLORS = {
+        [EMPTY]: [0, 0, 0, 255],
+        [WALL]: [142, 142, 147, 255],
+        [SAND]: [255, 214, 10, 255],
+        [WATER]: [10, 132, 255, 255],
+      };
+
+      const canvas = document.getElementById('canvas');
+      const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
+
+      let gridWidth = 144;
+      let gridHeight = 256;
+      let cellSize = 1;
+      let grid = new Uint8Array(gridWidth * gridHeight);
+      let nextGrid = new Uint8Array(gridWidth * gridHeight);
+      let imageData;
+      let pixels;
+
+      let currentMaterial = SAND;
+      let brushSize = 4;
+      let isPaused = false;
+
+      let lastTouchX = -1;
+      let lastTouchY = -1;
+      let isDrawing = false;
+
+      let frameCount = 0;
+      let lastFpsTime = performance.now();
+      let currentFps = 0;
+
+      let tickAccumulator = 0;
+      const TICK_RATE = 1000 / 30;
+      let lastTickTime = performance.now();
+
+      let scanDirection = 1;
+
+      function resize() {
+        const dpr = window.devicePixelRatio || 1;
+        const displayWidth = window.innerWidth;
+        const displayHeight = window.innerHeight;
+
+        const aspectRatio = displayHeight / displayWidth;
+        gridWidth = Math.floor(144 * Math.min(2, dpr));
+        gridHeight = Math.floor(gridWidth * aspectRatio);
+
+        gridWidth = Math.max(100, Math.min(gridWidth, 300));
+        gridHeight = Math.max(100, Math.min(gridHeight, 600));
+
+        canvas.width = gridWidth;
+        canvas.height = gridHeight;
+
+        cellSize = displayWidth / gridWidth;
+
+        grid = new Uint8Array(gridWidth * gridHeight);
+        nextGrid = new Uint8Array(gridWidth * gridHeight);
+        imageData = ctx.createImageData(gridWidth, gridHeight);
+        pixels = imageData.data;
+      }
+
+      function getIndex(x, y) {
+        return x + y * gridWidth;
+      }
+
+      function inBounds(x, y) {
+        return x >= 0 && x < gridWidth && y >= 0 && y < gridHeight;
+      }
+
+      function getCell(x, y) {
+        if (!inBounds(x, y)) return WALL;
+        return grid[getIndex(x, y)];
+      }
+
+      function setCell(x, y, value) {
+        if (!inBounds(x, y)) return;
+        grid[getIndex(x, y)] = value;
+      }
+
+      function setNextCell(x, y, value) {
+        if (!inBounds(x, y)) return;
+        nextGrid[getIndex(x, y)] = value;
+      }
+
+      function getNextCell(x, y) {
+        if (!inBounds(x, y)) return WALL;
+        return nextGrid[getIndex(x, y)];
+      }
+
+      function updateSand(x, y) {
+        const below = getNextCell(x, y + 1);
+        if (below === EMPTY) {
+          setNextCell(x, y, EMPTY);
+          setNextCell(x, y + 1, SAND);
+          return;
+        }
+
+        const dir = Math.random() < 0.5 ? -1 : 1;
+        const diag1 = getNextCell(x + dir, y + 1);
+        const diag2 = getNextCell(x - dir, y + 1);
+
+        if (diag1 === EMPTY) {
+          setNextCell(x, y, EMPTY);
+          setNextCell(x + dir, y + 1, SAND);
+        } else if (diag2 === EMPTY) {
+          setNextCell(x, y, EMPTY);
+          setNextCell(x - dir, y + 1, SAND);
+        } else if (below === WATER) {
+          setNextCell(x, y, WATER);
+          setNextCell(x, y + 1, SAND);
+        }
+      }
+
+      function updateWater(x, y) {
+        const below = getNextCell(x, y + 1);
+        if (below === EMPTY) {
+          setNextCell(x, y, EMPTY);
+          setNextCell(x, y + 1, WATER);
+          return;
+        }
+
+        const dir = Math.random() < 0.5 ? -1 : 1;
+        const diag1 = getNextCell(x + dir, y + 1);
+        const diag2 = getNextCell(x - dir, y + 1);
+
+        if (diag1 === EMPTY) {
+          setNextCell(x, y, EMPTY);
+          setNextCell(x + dir, y + 1, WATER);
+          return;
+        }
+        if (diag2 === EMPTY) {
+          setNextCell(x, y, EMPTY);
+          setNextCell(x - dir, y + 1, WATER);
+          return;
+        }
+
+        const spreadDir = scanDirection;
+        const side1 = getNextCell(x + spreadDir, y);
+        const side2 = getNextCell(x - spreadDir, y);
+
+        if (side1 === EMPTY) {
+          setNextCell(x, y, EMPTY);
+          setNextCell(x + spreadDir, y, WATER);
+        } else if (side2 === EMPTY) {
+          setNextCell(x, y, EMPTY);
+          setNextCell(x - spreadDir, y, WATER);
+        }
+      }
+
+      function tick() {
+        nextGrid.set(grid);
+
+        for (let y = gridHeight - 1; y >= 0; y--) {
+          const startX = scanDirection === 1 ? 0 : gridWidth - 1;
+          const endX = scanDirection === 1 ? gridWidth : -1;
+
+          for (let x = startX; x !== endX; x += scanDirection) {
+            const cell = grid[getIndex(x, y)];
+            if (cell === SAND) {
+              updateSand(x, y);
+            } else if (cell === WATER) {
+              updateWater(x, y);
+            }
+          }
+        }
+
+        scanDirection *= -1;
+        [grid, nextGrid] = [nextGrid, grid];
+      }
+
+      function render() {
+        for (let i = 0; i < grid.length; i++) {
+          const color = COLORS[grid[i]];
+          const pixelIndex = i * 4;
+          pixels[pixelIndex] = color[0];
+          pixels[pixelIndex + 1] = color[1];
+          pixels[pixelIndex + 2] = color[2];
+          pixels[pixelIndex + 3] = color[3];
+        }
+        ctx.putImageData(imageData, 0, 0);
+      }
+
+      function drawCircle(cx, cy, radius, material) {
+        const r2 = radius * radius;
+        for (let dy = -radius; dy <= radius; dy++) {
+          for (let dx = -radius; dx <= radius; dx++) {
+            if (dx * dx + dy * dy <= r2) {
+              const x = Math.floor(cx + dx);
+              const y = Math.floor(cy + dy);
+              if (inBounds(x, y)) {
+                setCell(x, y, material);
+              }
+            }
+          }
+        }
+      }
+
+      function drawLine(x0, y0, x1, y1, radius, material) {
+        const dx = Math.abs(x1 - x0);
+        const dy = Math.abs(y1 - y0);
+        const sx = x0 < x1 ? 1 : -1;
+        const sy = y0 < y1 ? 1 : -1;
+        let err = dx - dy;
+
+        let x = x0;
+        let y = y0;
+
+        while (true) {
+          drawCircle(x, y, radius, material);
+          if (x === x1 && y === y1) break;
+          const e2 = 2 * err;
+          if (e2 > -dy) {
+            err -= dy;
+            x += sx;
+          }
+          if (e2 < dx) {
+            err += dx;
+            y += sy;
+          }
+        }
+      }
+
+      function screenToGrid(screenX, screenY) {
+        const rect = canvas.getBoundingClientRect();
+        const x = Math.floor((screenX - rect.left) / cellSize);
+        const y = Math.floor((screenY - rect.top) / cellSize);
+        return { x, y };
+      }
+
+      function handlePointerStart(screenX, screenY) {
+        isDrawing = true;
+        const { x, y } = screenToGrid(screenX, screenY);
+        lastTouchX = x;
+        lastTouchY = y;
+        drawCircle(x, y, brushSize, currentMaterial);
+      }
+
+      function handlePointerMove(screenX, screenY) {
+        if (!isDrawing) return;
+        const { x, y } = screenToGrid(screenX, screenY);
+        if (lastTouchX >= 0 && lastTouchY >= 0) {
+          drawLine(lastTouchX, lastTouchY, x, y, brushSize, currentMaterial);
+        }
+        lastTouchX = x;
+        lastTouchY = y;
+      }
+
+      function handlePointerEnd() {
+        isDrawing = false;
+        lastTouchX = -1;
+        lastTouchY = -1;
+      }
+
+      canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        const touch = e.touches[0];
+        handlePointerStart(touch.clientX, touch.clientY);
+      }, { passive: false });
+
+      canvas.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        const touch = e.touches[0];
+        handlePointerMove(touch.clientX, touch.clientY);
+      }, { passive: false });
+
+      canvas.addEventListener('touchend', (e) => {
+        e.preventDefault();
+        handlePointerEnd();
+      }, { passive: false });
+
+      canvas.addEventListener('touchcancel', (e) => {
+        e.preventDefault();
+        handlePointerEnd();
+      }, { passive: false });
+
+      canvas.addEventListener('mousedown', (e) => {
+        handlePointerStart(e.clientX, e.clientY);
+      });
+
+      canvas.addEventListener('mousemove', (e) => {
+        handlePointerMove(e.clientX, e.clientY);
+      });
+
+      canvas.addEventListener('mouseup', () => {
+        handlePointerEnd();
+      });
+
+      canvas.addEventListener('mouseleave', () => {
+        handlePointerEnd();
+      });
+
+      function handleMessage(event) {
+        let data;
+        try {
+          data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+        } catch (e) {
+          return;
+        }
+
+        switch (data.type) {
+          case 'setMaterial':
+            currentMaterial = data.id;
+            break;
+          case 'setBrush':
+            brushSize = data.size;
+            break;
+          case 'pause':
+            isPaused = data.value;
+            break;
+          case 'clear':
+            grid.fill(EMPTY);
+            break;
+        }
+      }
+
+      window.addEventListener('message', handleMessage);
+      document.addEventListener('message', handleMessage);
+
+      function sendFps() {
+        const message = JSON.stringify({ type: 'debug', fps: currentFps });
+        if (window.ReactNativeWebView) {
+          window.ReactNativeWebView.postMessage(message);
+        } else {
+          window.parent.postMessage(message, '*');
+        }
+      }
+
+      function gameLoop(currentTime) {
+        requestAnimationFrame(gameLoop);
+
+        frameCount++;
+        if (currentTime - lastFpsTime >= 1000) {
+          currentFps = frameCount;
+          frameCount = 0;
+          lastFpsTime = currentTime;
+          sendFps();
+        }
+
+        if (!isPaused) {
+          tickAccumulator += currentTime - lastTickTime;
+          lastTickTime = currentTime;
+
+          while (tickAccumulator >= TICK_RATE) {
+            tick();
+            tickAccumulator -= TICK_RATE;
+          }
+        } else {
+          lastTickTime = currentTime;
+        }
+
+        render();
+      }
+
+      function init() {
+        resize();
+        window.addEventListener('resize', resize);
+        lastTickTime = performance.now();
+        requestAnimationFrame(gameLoop);
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>

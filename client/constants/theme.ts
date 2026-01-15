@@ -1,31 +1,40 @@
 import { Platform } from "react-native";
 
-const tintColorLight = "#007AFF";
-const tintColorDark = "#0A84FF";
-
 export const Colors = {
   light: {
-    text: "#11181C",
+    text: "#FFFFFF",
     buttonText: "#FFFFFF",
     tabIconDefault: "#687076",
-    tabIconSelected: tintColorLight,
-    link: "#007AFF",
-    backgroundRoot: "#FFFFFF", // Elevation 0
-    backgroundDefault: "#F2F2F2", // Elevation 1
-    backgroundSecondary: "#E6E6E6", // Elevation 2
-    backgroundTertiary: "#D9D9D9", // Elevation 3
+    tabIconSelected: "#0A84FF",
+    link: "#0A84FF",
+    backgroundRoot: "#000000",
+    backgroundDefault: "#141419",
+    backgroundSecondary: "#1C1C21",
+    backgroundTertiary: "#252529",
   },
   dark: {
-    text: "#ECEDEE",
+    text: "#FFFFFF",
     buttonText: "#FFFFFF",
     tabIconDefault: "#9BA1A6",
-    tabIconSelected: tintColorDark,
+    tabIconSelected: "#0A84FF",
     link: "#0A84FF",
-    backgroundRoot: "#1F2123", // Elevation 0
-    backgroundDefault: "#2A2C2E", // Elevation 1
-    backgroundSecondary: "#353739", // Elevation 2
-    backgroundTertiary: "#404244", // Elevation 3
+    backgroundRoot: "#000000",
+    backgroundDefault: "#141419",
+    backgroundSecondary: "#1C1C21",
+    backgroundTertiary: "#252529",
   },
+};
+
+export const GameColors = {
+  canvas: "#000000",
+  toolbarBackground: "rgba(20, 20, 25, 0.88)",
+  primary: "#FFFFFF",
+  secondary: "rgba(255, 255, 255, 0.6)",
+  destructive: "#FF3B30",
+  wall: "#8E8E93",
+  sand: "#FFD60A",
+  water: "#0A84FF",
+  selectedBorder: "#FFFFFF",
 };
 
 export const Spacing = {
@@ -89,17 +98,18 @@ export const Typography = {
     lineHeight: 24,
     fontWeight: "400" as const,
   },
+  mono: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: "400" as const,
+  },
 };
 
 export const Fonts = Platform.select({
   ios: {
-    /** iOS `UIFontDescriptorSystemDesignDefault` */
     sans: "system-ui",
-    /** iOS `UIFontDescriptorSystemDesignSerif` */
     serif: "ui-serif",
-    /** iOS `UIFontDescriptorSystemDesignRounded` */
     rounded: "ui-rounded",
-    /** iOS `UIFontDescriptorSystemDesignMonospaced` */
     mono: "ui-monospace",
   },
   default: {
